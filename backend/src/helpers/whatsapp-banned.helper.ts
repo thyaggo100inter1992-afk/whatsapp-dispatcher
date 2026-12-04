@@ -50,10 +50,10 @@ export function inferBanStatusFromText(text?: string | null): string | null {
  * O que a Meta usa de fato para "Banido" no WhatsApp Manager:
  * 1) GET /{phone-number-id}?fields=status → status = BANNED
  *    (qualidade pode continuar GREEN / "Alta")
- * 2) GET ?fields=health_status → entity WABA/PHONE com error_code 141014
- *    ("The WABA is banned.")
- * Qualidade NÃO decreta banimento. health_status.can_send_message=BLOCKED sozinho
- * também não (pode ser nome, SIP, template, etc.).
+ * 2) GET ?fields=health_status → entity WABA/PHONE/BUSINESS com error_code 141014
+ *    ("The WABA is banned.") ou BM/WABA com can_send_message=BLOCKED
+ * Qualidade NÃO decreta banimento. BLOCKED só no PHONE/APP (ex.: nome, SIP)
+ * não conta como banimento da BM.
  */
 export function extractBanFromMetaPhonePayload(data: any): string | null {
   const status = String(data?.status || data?.account_status || '').toUpperCase();
@@ -62,20 +62,56 @@ export function extractBanFromMetaPhonePayload(data: any): string | null {
 
   const entities = data?.health_status?.entities || [];
   for (const entity of entities) {
+    const entityType = String(entity?.entity_type || entity?.entity_name || '').toUpperCase();
+    const entityCanSend = String(entity?.can_send_message || '').toUpperCase();
+
     for (const err of entity.errors || []) {
       const code = Number(err.error_code || 0);
-      const desc = String(err.error_description || '').toLowerCase();
+      const desc = String(err.error_description || err.message || '').toLowerCase();
       if (
         code === 141014 ||
         desc.includes('waba is banned') ||
         desc.includes('phone number is banned') ||
-        desc.includes('the account is banned')
+        desc.includes('the account is banned') ||
+        desc.includes('business account is banned') ||
+        (desc.includes('business manager') && desc.includes('ban')) ||
+        /\bbanned\b/.test(desc)
       ) {
         return 'BANNED';
       }
+      if (desc.includes('flagged')) return 'FLAGGED';
+      if (desc.includes('restrict')) return 'RESTRICTED';
+    }
+
+    // BM/WABA bloqueada = número “conectado” não serve para nada
+    if (
+      ['WABA', 'BUSINESS', 'BUSINESS_ACCOUNT', 'WHATSAPP_BUSINESS_ACCOUNT'].includes(entityType) &&
+      entityCanSend === 'BLOCKED'
+    ) {
+      return 'BANNED';
     }
   }
   return null;
+}
+
+/** Só libera desbanimento se a saúde da Meta não indicar bloqueio de BM/WABA. */
+export function isMetaHealthClearForUnban(data: any): boolean {
+  if (extractBanFromMetaPhonePayload(data)) return false;
+  const health = data?.health_status;
+  if (!health) return true;
+  const top = String(health.can_send_message || '').toUpperCase();
+  if (top === 'BLOCKED') {
+    const entities = health.entities || [];
+    const hasBmBlock = entities.some((entity: any) => {
+      const entityType = String(entity?.entity_type || '').toUpperCase();
+      return (
+        ['WABA', 'BUSINESS', 'BUSINESS_ACCOUNT', 'WHATSAPP_BUSINESS_ACCOUNT'].includes(entityType) &&
+        String(entity?.can_send_message || '').toUpperCase() === 'BLOCKED'
+      );
+    });
+    if (hasBmBlock) return false;
+  }
+  return true;
 }
 
 async function pauseCampaignsForBannedAccount(accountId: number, status: string) {
@@ -166,7 +202,8 @@ export async function syncWhatsAppAccountMetaStatus(opts: {
     return { banned: true, deactivated: true, reactivated: false };
   }
 
-  // Só desbloqueia se a Meta confirmar CONNECTED. Status vazio não tira o banimento.
+  // Só desbloqueia se a Meta confirmar CONNECTED (e o caller já validou saúde da BM).
+  // Status vazio / parcial NÃO tira o banimento — número "voltou" com BM banida continua morto.
   if (isBannedMetaStatus(currentStatus) && confirmedConnected) {
     try {
       await pool.query(

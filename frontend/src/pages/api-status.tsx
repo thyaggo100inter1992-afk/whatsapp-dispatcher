@@ -147,8 +147,16 @@ export default function ApiStatus() {
   const hasKnownQuality = (account: AccountStatus) =>
     ['GREEN', 'YELLOW', 'RED'].includes(String(account.quality_score || '').toUpperCase());
 
+  /** Número ok + BM ok + marcada ativa no sistema */
+  const isReallyActive = (account: AccountStatus) =>
+    account.is_active === true &&
+    !isBannedAccount(account) &&
+    account.account_status !== 'DISCONNECTED' &&
+    hasKnownQuality(account) &&
+    account.api_connected === true;
+
   const isApiConnected = (account: AccountStatus) => {
-    if (isBannedAccount(account) || account.account_status === 'DISCONNECTED') {
+    if (!account.is_active || isBannedAccount(account) || account.account_status === 'DISCONNECTED') {
       return false;
     }
     if (!hasKnownQuality(account)) {
@@ -160,7 +168,7 @@ export default function ApiStatus() {
   const hasProblems = (account: AccountStatus) => {
     const badStatus = ['BANNED', 'FLAGGED', 'RESTRICTED', 'DISCONNECTED'].includes(account.account_status);
     const badQuality = ['RED', 'YELLOW', 'FLAGGED'].includes(account.quality_score);
-    return badStatus || badQuality || !isApiConnected(account);
+    return badStatus || !account.is_active || badQuality || !isApiConnected(account);
   };
 
   const toggleSummaryFilter = (filter: 'total' | 'active' | 'connected' | 'messages') => {
@@ -169,7 +177,7 @@ export default function ApiStatus() {
 
   const matchesSummaryFilter = (account: AccountStatus) => {
     if (!summaryFilter || summaryFilter === 'total') return true;
-    if (summaryFilter === 'active') return account.is_active && !isBannedAccount(account);
+    if (summaryFilter === 'active') return isReallyActive(account);
     if (summaryFilter === 'connected') return isApiConnected(account);
     if (summaryFilter === 'messages') return account.messages_sent_today > 0;
     return true;
@@ -178,8 +186,8 @@ export default function ApiStatus() {
   const visibleAccounts = accounts.filter((account) => {
     if (!matchesSummaryFilter(account)) return false;
     if (!hideDisconnected) return true;
-    const isDisconnected = ['BANNED', 'FLAGGED', 'RESTRICTED', 'DISCONNECTED'].includes(account.account_status) || !isApiConnected(account);
-    return !isDisconnected;
+    // "Somente ativas/conectadas": BM banida ou desativada não entra
+    return isReallyActive(account);
   });
 
   const summaryCardClass = (filter: 'total' | 'active' | 'connected' | 'messages', selectedBorder: string, idleBorder: string) =>
@@ -237,7 +245,7 @@ export default function ApiStatus() {
                       : 'bg-dark-700 border-2 border-white/20 text-white/70'
                   }`}
                 >
-                  {hideDisconnected ? '👁️ Mostrar Todas' : '🙈 Ocultar Desconectadas'}
+                  {hideDisconnected ? '👁️ Mostrar Todas' : '✅ Somente Ativas'}
                 </button>
 
                 <button
@@ -282,7 +290,7 @@ export default function ApiStatus() {
             >
               <div className="text-green-300 text-sm font-bold mb-2">ATIVAS</div>
               <div className="text-4xl font-black text-green-400">
-                {accounts.filter(a => a.is_active && !isBannedAccount(a)).length}
+                {accounts.filter(isReallyActive).length}
               </div>
             </button>
 
@@ -293,7 +301,7 @@ export default function ApiStatus() {
             >
               <div className="text-cyan-300 text-sm font-bold mb-2">CONECTADAS</div>
               <div className="text-4xl font-black text-cyan-400">
-                {accounts.filter(a => isApiConnected(a)).length}
+                {accounts.filter(isReallyActive).length}
               </div>
             </button>
 
@@ -401,10 +409,10 @@ export default function ApiStatus() {
 
                       {/* Status da API - Inline */}
                       <div className="flex items-center gap-2 px-3 py-2 bg-dark-700/60 rounded-lg border border-white/5">
-                        {account.account_status === 'BANNED' ? (
+                        {account.account_status === 'BANNED' || (isBannedAccount(account) && !account.is_active) ? (
                           <>
                             <FaTimesCircle className="text-red-500 text-sm" />
-                            <span className="text-xs font-bold text-red-500">🚫 BANIDA</span>
+                            <span className="text-xs font-bold text-red-500">🚫 BANIDA / BM</span>
                           </>
                         ) : account.account_status === 'FLAGGED' ? (
                           <>
@@ -420,6 +428,11 @@ export default function ApiStatus() {
                           <>
                             <FaTimesCircle className="text-red-400 text-sm" />
                             <span className="text-xs font-bold text-red-400">Desconectada</span>
+                          </>
+                        ) : !account.is_active ? (
+                          <>
+                            <FaTimesCircle className="text-gray-400 text-sm" />
+                            <span className="text-xs font-bold text-gray-400">Desativada</span>
                           </>
                         ) : isApiConnected(account) ? (
                           <>

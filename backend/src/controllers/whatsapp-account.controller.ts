@@ -12,6 +12,7 @@ import {
   extractBanStatusFromMetaError,
   inferBanStatusFromText,
   isBannedMetaStatus,
+  isMetaHealthClearForUnban,
   syncWhatsAppAccountMetaStatus,
 } from '../helpers/whatsapp-banned.helper';
 import {
@@ -78,6 +79,7 @@ export class WhatsAppAccountController {
         accessToken: account.access_token,
         businessAccountId: account.business_account_id,
         phoneNumberId: account.phone_number_id,
+        appId: account.app_id,
         accountId: account.id,
         accountName: account.name,
         tenantId,
@@ -622,6 +624,7 @@ export class WhatsAppAccountController {
         accessToken: account.access_token,
         businessAccountId: account.business_account_id,
         phoneNumberId: account.phone_number_id,
+        appId: account.app_id,
         accountId: account.id,
         accountName: account.name,
         tenantId,
@@ -719,6 +722,7 @@ export class WhatsAppAccountController {
         accessToken: account.access_token,
         businessAccountId: account.business_account_id,
         phoneNumberId: account.phone_number_id,
+        appId: account.app_id,
         accountId: account.id,
         accountName: account.name,
         tenantId,
@@ -727,7 +731,7 @@ export class WhatsAppAccountController {
       return res.status(result.success ? 200 : 400).json({
         success: result.success,
         message: result.message,
-        data: result,
+        data: { ...result, isActive: result.success },
       });
     } catch (error: any) {
       res.status(500).json({ success: false, error: error.message });
@@ -841,6 +845,7 @@ export class WhatsAppAccountController {
         accessToken: account.access_token,
         businessAccountId: account.business_account_id,
         phoneNumberId: account.phone_number_id,
+        appId: account.app_id,
         accountId: account.id,
         accountName: account.name,
         tenantId,
@@ -909,6 +914,7 @@ export class WhatsAppAccountController {
             accessToken: account.access_token,
             businessAccountId: account.business_account_id,
             phoneNumberId: account.phone_number_id,
+            appId: account.app_id,
             accountId: account.id,
             accountName: account.name,
             tenantId,
@@ -960,6 +966,7 @@ export class WhatsAppAccountController {
           accessToken: account.access_token,
           businessAccountId: account.business_account_id,
           phoneNumberId: account.phone_number_id,
+          appId: account.app_id,
           accountId: account.id,
           accountName: account.name,
           tenantId,
@@ -1575,25 +1582,33 @@ export class WhatsAppAccountController {
             const knownQuality = ['GREEN', 'YELLOW', 'RED', 'NA'].includes(qualityScore);
             const metaStatus = String(response.data.status || response.data.account_status || '').toUpperCase();
             const banFromMeta = extractBanFromMetaPhonePayload(response.data);
+            const healthClear = isMetaHealthClearForUnban(response.data);
             apiLastCheck = new Date().toISOString();
 
+            // BM/WABA banida prevalece mesmo se o número voltar como CONNECTED + GREEN
             if (banFromMeta) {
               accountStatus = banFromMeta;
               apiConnected = false;
             } else if (metaStatus === 'DISCONNECTED') {
               accountStatus = 'DISCONNECTED';
               apiConnected = false;
-            } else if (metaStatus === 'CONNECTED') {
+            } else if (storedBan) {
+              // Só tira banimento se a Meta confirmar CONNECTED e saúde sem bloqueio de BM
+              if (metaStatus === 'CONNECTED' && healthClear) {
+                accountStatus = 'CONNECTED';
+                apiConnected = true;
+              } else {
+                accountStatus = storedBan;
+                apiConnected = false;
+              }
+            } else if (metaStatus === 'CONNECTED' && healthClear) {
               accountStatus = 'CONNECTED';
               apiConnected = true;
-            } else if (storedBan) {
-              accountStatus = storedBan;
-              apiConnected = false;
-            } else if (knownQuality) {
+            } else if (knownQuality && healthClear) {
               accountStatus = metaStatus || 'CONNECTED';
               apiConnected = !metaStatus || metaStatus === 'CONNECTED';
             } else {
-              accountStatus = metaStatus || 'UNKNOWN';
+              accountStatus = metaStatus || (storedBan || 'UNKNOWN');
               apiConnected = false;
             }
 
@@ -1605,7 +1620,7 @@ export class WhatsAppAccountController {
               qualityRating: qualityScore,
               accountStatus,
             });
-            if (banSync.banned) {
+            if (banSync.banned || isBannedMetaStatus(accountStatus)) {
               account.is_active = false;
               apiConnected = false;
               if (!isBannedMetaStatus(accountStatus) && storedBan) {
@@ -1615,6 +1630,8 @@ export class WhatsAppAccountController {
               account.is_active = true;
               accountStatus = 'CONNECTED';
               apiConnected = true;
+            } else if (account.is_active === false && isBannedMetaStatus(accountStatus)) {
+              apiConnected = false;
             }
             
             // Tentar buscar foto de perfil da API (se não tiver em cache)
