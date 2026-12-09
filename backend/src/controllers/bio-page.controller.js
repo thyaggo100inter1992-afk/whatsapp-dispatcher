@@ -82,7 +82,7 @@ function defaultNettcredContent() {
         action: 'url',
         phone: '',
         message: '',
-        url: 'https://',
+        url: '',
         image_url: '',
       },
       {
@@ -92,7 +92,7 @@ function defaultNettcredContent() {
         action: 'url',
         phone: '',
         message: '',
-        url: 'https://',
+        url: '',
         image_url: '',
       },
       {
@@ -594,6 +594,16 @@ function buildWhatsAppUrl(phone, message) {
   return `https://wa.me/${digits}${text}`;
 }
 
+function absoluteMediaUrl(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) return value;
+  const base = String(process.env.PUBLIC_API_URL || process.env.BACKEND_URL || process.env.FRONTEND_URL || 'https://api.sistemasnettsistemas.com.br')
+    .replace(/\/api\/?$/, '')
+    .replace(/\/$/, '');
+  return `${base}${value.startsWith('/') ? value : `/${value}`}`;
+}
+
 async function trackPublicClick(req, res) {
   try {
     await ensureBioPageTables();
@@ -623,16 +633,16 @@ async function trackPublicClick(req, res) {
         target = block.phone;
       } else if (block.action === 'url') {
         actionType = 'url';
-        redirectUrl = block.url || null;
+        redirectUrl = absoluteMediaUrl(block.url);
         target = block.url;
       } else if (block.action === 'image') {
         actionType = 'image';
-        imageUrl = block.image_url || null;
+        imageUrl = absoluteMediaUrl(block.image_url);
         target = block.image_url;
       }
     } else if (block?.type === 'image' || block?.type === 'logo_card') {
       actionType = block.type;
-      imageUrl = block.image_url || null;
+      imageUrl = absoluteMediaUrl(block.image_url);
       target = block.image_url;
     }
 

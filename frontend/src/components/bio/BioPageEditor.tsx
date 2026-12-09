@@ -127,7 +127,7 @@ export default function BioPageEditor({
             action: 'url',
             phone: '',
             message: '',
-            url: 'https://',
+            url: '',
             image_url: '',
           }
         : type === 'logo_card'
@@ -401,7 +401,7 @@ export default function BioPageEditor({
                           onChange={(e) => updateBlock(block.id, { action: e.target.value as BioBlock['action'] })}
                         >
                           <option value="whatsapp">Abrir WhatsApp (mensagem pronta)</option>
-                          <option value="url">Abrir link</option>
+                          <option value="url">Abrir arquivo (upload do computador)</option>
                           <option value="image">Mostrar imagem (ex.: CNPJ / certificação)</option>
                         </select>
                       </label>
@@ -427,14 +427,29 @@ export default function BioPageEditor({
                         </div>
                       ) : null}
                       {block.action === 'url' ? (
-                        <label className="block">
-                          <span className="text-sm text-white/70 font-bold flex items-center gap-2"><FaLink /> URL</span>
+                        <div>
                           <input
-                            className="mt-1 w-full rounded-xl bg-slate-950/60 border border-white/15 px-4 py-3"
-                            value={block.url || ''}
-                            onChange={(e) => updateBlock(block.id, { url: e.target.value })}
+                            ref={(el) => { fileRefs.current[`blk_file_${block.id}`] = el; }}
+                            type="file"
+                            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
+                            className="hidden"
+                            onChange={(e) => onFile(`blk_file_${block.id}`, e.target.files?.[0], (url) => updateBlock(block.id, { url, image_url: '' }))}
                           />
-                        </label>
+                          <button
+                            type="button"
+                            onClick={() => pickFile(`blk_file_${block.id}`)}
+                            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 border border-white/20 font-bold"
+                          >
+                            <FaLink /> {uploading === `blk_file_${block.id}` ? 'Enviando...' : (block.url ? 'Trocar arquivo' : 'Enviar arquivo do computador')}
+                          </button>
+                          {block.url ? (
+                            <div className="mt-3 text-sm text-emerald-300 break-all">
+                              Arquivo pronto: {block.url.split('/').pop()}
+                            </div>
+                          ) : (
+                            <p className="mt-2 text-xs text-white/50">Selecione o arquivo no seu computador (imagem, PDF, documento…).</p>
+                          )}
+                        </div>
                       ) : null}
                       {block.action === 'image' ? (
                         <div>
@@ -446,7 +461,7 @@ export default function BioPageEditor({
                             onChange={(e) => onFile(`blk_${block.id}`, e.target.files?.[0], (url) => updateBlock(block.id, { image_url: url }))}
                           />
                           <button type="button" onClick={() => pickFile(`blk_${block.id}`)} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 border border-white/20 font-bold">
-                            <FaImage /> {uploading === `blk_${block.id}` ? 'Enviando...' : (block.image_url ? 'Trocar imagem' : 'Enviar imagem')}
+                            <FaImage /> {uploading === `blk_${block.id}` ? 'Enviando...' : (block.image_url ? 'Trocar imagem' : 'Enviar imagem do computador')}
                           </button>
                           {block.image_url ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -485,7 +500,7 @@ export default function BioPageEditor({
                         onChange={(e) => onFile(`blk_${block.id}`, e.target.files?.[0], (url) => updateBlock(block.id, { image_url: url }))}
                       />
                       <button type="button" onClick={() => pickFile(`blk_${block.id}`)} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 border border-white/20 font-bold">
-                        <FaImage /> {uploading === `blk_${block.id}` ? 'Enviando...' : 'Enviar imagem dos logos'}
+                        <FaImage /> {uploading === `blk_${block.id}` ? 'Enviando...' : 'Enviar imagem dos logos do computador'}
                       </button>
                       {block.image_url ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -512,7 +527,7 @@ export default function BioPageEditor({
                         onChange={(e) => onFile(`blk_${block.id}`, e.target.files?.[0], (url) => updateBlock(block.id, { image_url: url }))}
                       />
                       <button type="button" onClick={() => pickFile(`blk_${block.id}`)} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 border border-white/20 font-bold">
-                        <FaImage /> {uploading === `blk_${block.id}` ? 'Enviando...' : 'Enviar imagem'}
+                        <FaImage /> {uploading === `blk_${block.id}` ? 'Enviando...' : 'Enviar imagem do computador'}
                       </button>
                       {block.image_url ? (
                         // eslint-disable-next-line @next/next/no-img-element
