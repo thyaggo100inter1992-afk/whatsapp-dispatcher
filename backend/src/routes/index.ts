@@ -107,6 +107,10 @@ const novavidaPublicRoutes = require('./public/novavida-public.routes');
 router.use('/public/novavida', novavidaPublicRoutes);
 console.log('✅ Rota /public/novavida registrada (consulta CPF/CNPJ com token do tenant)');
 
+const bioPagePublicRoutes = require('./public/bio-page-public.routes');
+router.use('/public/bio-pages', bioPagePublicRoutes);
+console.log('✅ Rota /public/bio-pages registrada (páginas da equipe, sem autenticação)');
+
 // Screenshots públicos
 const { getPublicScreenshots } = require('../controllers/admin/screenshots.controller');
 router.get('/public/screenshots', getPublicScreenshots);
@@ -200,6 +204,10 @@ console.log('✅ Rotas de conversas (chat) registradas');
 // Rotas de email marketing (por tenant)
 router.use('/email-marketing', authenticate, setTenantContext, emailMarketingRoutes);
 console.log('✅ Rotas de Email Marketing registradas (por tenant)');
+
+const bioPageRoutes = require('./bio-page.routes');
+router.use('/bio-pages', authenticate, setTenantContext, bioPageRoutes);
+console.log('✅ Rotas Páginas da Equipe registradas (por tenant)');
 
 console.log('✅ Rotas principais registradas (WhatsApp API Oficial)');
 

@@ -89,6 +89,7 @@ export default function App({ Component, pageProps }: AppProps) {
     publicRoutes.includes(router.pathname) ||
     router.pathname.toLowerCase() === '/site' ||
     router.pathname.startsWith('/institucional') ||
+    router.pathname === '/p/[slug]' ||
     isEmbedPath(router.pathname);
   
   // Se é rota pública, renderiza sem proteção
@@ -119,7 +120,9 @@ export default function App({ Component, pageProps }: AppProps) {
   
   // Rotas sem layout mas COM autenticação (têm seu próprio design)
   const noLayoutRoutes = ['/', '/configuracoes/webhook', '/perfil', '/gestao', '/integracao', '/tutoriais', '/planos', '/checkout', '/mudar-plano', '/escolher-plano', '/chat', '/email-marketing/caixa-entrada'];
-  const isNoLayoutRoute = noLayoutRoutes.includes(router.pathname);
+  const isNoLayoutRoute =
+    noLayoutRoutes.includes(router.pathname) ||
+    router.pathname.startsWith('/paginas-equipe');
   
   if (isNoLayoutRoute) {
     return (

@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
-import { FaWhatsapp, FaQrcode, FaRocket, FaCheckCircle, FaShieldAlt, FaSearch, FaGlobe, FaDatabase, FaSignOutAlt, FaUser, FaBuilding, FaLock, FaBan, FaComments, FaClock, FaEnvelope, FaPlug } from 'react-icons/fa';
+import { FaWhatsapp, FaQrcode, FaRocket, FaCheckCircle, FaShieldAlt, FaSearch, FaGlobe, FaDatabase, FaSignOutAlt, FaUser, FaBuilding, FaLock, FaBan, FaComments, FaClock, FaEnvelope, FaPlug, FaIdCard } from 'react-icons/fa';
 import { useAuth } from '../contexts/AuthContext';
 import { useFeatures } from '../hooks/useFeatures';
 import { usePermissions } from '../hooks/usePermissions';
@@ -692,6 +692,55 @@ export default function ChooseIntegration() {
                 </div>
               </div>
             )}
+
+            {/* CARD: PÁGINAS DA EQUIPE */}
+            <button
+              onClick={() => router.push('/paginas-equipe')}
+              className="group relative min-w-0 h-full overflow-hidden rounded-2xl p-5 text-left transition-all duration-300 bg-gradient-to-br from-indigo-500/20 to-violet-600/10 hover:from-indigo-500/30 hover:to-violet-600/20 border-2 border-indigo-500/40 hover:border-indigo-500/60 hover:scale-[1.02] hover:shadow-xl shadow-lg shadow-indigo-500/20 cursor-pointer"
+            >
+              <div className="absolute top-0 right-0 w-48 h-48 bg-indigo-500/10 rounded-full blur-3xl"></div>
+              <div className="relative space-y-4 min-w-0">
+                <div className="flex flex-col gap-3 min-w-0">
+                  <div className="bg-indigo-500/20 backdrop-blur-sm p-3 rounded-xl w-fit group-hover:bg-indigo-500/30 transition-all duration-300">
+                    <FaIdCard className="text-3xl text-indigo-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-xl font-black text-white leading-tight break-words">
+                      Páginas da Equipe
+                    </h3>
+                    <p className="text-white/70 text-sm mt-1 leading-snug break-words">
+                      Link personalizado por funcionário no estilo cartão digital
+                    </p>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <div className="bg-indigo-500/30 p-1.5 rounded-lg mt-0.5 shrink-0">
+                      <FaCheckCircle className="text-sm text-indigo-300" />
+                    </div>
+                    <span className="text-white/80 text-sm leading-snug break-words">Domínio do sistema + fotos e botões sem limite</span>
+                  </div>
+                  <div className="flex items-start gap-2 min-w-0">
+                    <div className="bg-indigo-500/30 p-1.5 rounded-lg mt-0.5 shrink-0">
+                      <FaCheckCircle className="text-sm text-indigo-300" />
+                    </div>
+                    <span className="text-white/80 text-sm leading-snug break-words">WhatsApp com mensagem pronta e rastreio de cliques</span>
+                  </div>
+                  <div className="flex items-start gap-2 min-w-0">
+                    <div className="bg-indigo-500/30 p-1.5 rounded-lg mt-0.5 shrink-0">
+                      <FaCheckCircle className="text-sm text-indigo-300" />
+                    </div>
+                    <span className="text-white/80 text-sm leading-snug break-words">Prévia ao vivo ao lado enquanto cria</span>
+                  </div>
+                </div>
+                <div className="pt-2">
+                  <div className="flex items-center gap-2 text-indigo-300 text-base font-bold group-hover:text-white transition-colors duration-200">
+                    Abrir Páginas
+                    <FaRocket className="text-lg group-hover:translate-x-2 transition-transform duration-200" />
+                  </div>
+                </div>
+              </div>
+            </button>
           </div>
         </div>
       </div>
