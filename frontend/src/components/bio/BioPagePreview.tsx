@@ -10,7 +10,7 @@ export type BioBlock = {
   id: string;
   type: 'button' | 'image' | 'logo_card';
   label?: string;
-  action?: 'whatsapp' | 'url' | 'image';
+  action?: 'whatsapp' | 'link' | 'file' | 'url' | 'image';
   phone?: string;
   message?: string;
   url?: string;

@@ -11,6 +11,7 @@ import { testConnection } from './database/connection';
 import { cleanupService } from './services/cleanup.service';
 import { campaignWorker } from './workers/campaign.worker';
 import { qrCampaignWorker } from './workers/qr-campaign.worker';
+import { maturationWorker } from './workers/maturation.worker';
 import { startEmailMarketingWorker } from './workers/email-marketing.worker';
 import { restrictionCleanupWorker } from './workers/restriction-cleanup.worker';
 import { trialCleanupWorker } from './workers/trial-cleanup.worker';
@@ -56,17 +57,20 @@ export { io };
 
 // Middlewares
 app.use((req, res, next) => {
-  const isIntegration = String(req.originalUrl || req.url || '').includes('/api/integration');
+  const url = String(req.originalUrl || req.url || '');
+  const isIntegration = url.includes('/api/integration');
+  const isPublicBio = url.includes('/api/public/bio-pages');
   cors({
     origin: (origin, callback) => {
-      if (!origin || isIntegration || corsOrigins.includes(origin)) {
+      // Domínios públicos das Páginas da Equipe (ex.: link-l.com.br) precisam chamar a API
+      if (!origin || isIntegration || isPublicBio || corsOrigins.includes(origin)) {
         return callback(null, true);
       }
       return callback(null, false);
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Api-Key', 'X-Dispatcher-User-Id', 'X-User-Id'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Api-Key', 'X-Dispatcher-User-Id', 'X-User-Id', 'X-Page-Host'],
     exposedHeaders: ['X-Frame-Version', 'X-Page-Url', 'X-Account-Email', 'X-Duplicate-Email', 'X-Frame-Width', 'X-Frame-Height'],
   })(req, res, next);
 });
@@ -93,35 +97,33 @@ app.use('/api/webhook/sendgrid', express.text({ type: '*/*', limit: '10mb' }), (
   next();
 });
 
-// 🔧 MIDDLEWARE ESPECIAL: Corrigir JSON malformado da UAZAPI
-app.use(['/api/qr-webhook/uaz-event', '/api/webhook/tenant-'], express.raw({ type: 'application/json' }), (req: any, res, next) => {
+// 🔧 MIDDLEWARE: body raw da UAZAPI. JSON válido entra intacto;
+// o "conserto" de escape só roda se o parse original falhar.
+app.use(['/api/qr-webhook/uaz-event', '/api/webhook/tenant-'], express.raw({ type: 'application/json' }), (req: any, _res, next) => {
   try {
     if (req.body && Buffer.isBuffer(req.body)) {
-      let bodyStr = req.body.toString('utf8');
-      
-      // Corrigir caracteres de escape incorretos da UAZAPI
-      // Exemplo: {" type\\:\\messages_update\\} -> {"type":"messages_update"}
-      bodyStr = bodyStr
-        .replace(/\{"\s*/g, '{"')  // Remove espaços após {"
-        .replace(/\\:/g, '":')      // Substitui \: por ":
-        .replace(/\\,/g, ',"')      // Substitui \, por ,"
-        .replace(/\\/g, '"')        // Substitui \ restantes por "
-        .replace(/\[\\/g, '["')     // Arrays: [\  -> ["
-        .replace(/\\\]/g, '"]');    // Arrays: \]  -> "]
-      
-      console.log('🔧 [UAZAPI Fix] Body original:', req.body.toString('utf8').substring(0, 200));
-      console.log('🔧 [UAZAPI Fix] Body corrigido:', bodyStr.substring(0, 200));
-      
-      try {
-        req.body = JSON.parse(bodyStr);
-        console.log('✅ [UAZAPI Fix] JSON parseado com sucesso');
-      } catch (parseError: any) {
-        console.error('❌ [UAZAPI Fix] Erro ao parsear JSON corrigido:', parseError.message);
-        console.error('   Body que falhou:', bodyStr.substring(0, 500));
+      const original = req.body.toString('utf8');
+      const tentar = (s: string) => {
+        try { return JSON.parse(s); } catch { return null; }
+      };
+      let parsed = tentar(original);
+      if (!parsed) {
+        const corrigido = original
+          .replace(/\{"\s*/g, '{"')
+          .replace(/\\:/g, '":')
+          .replace(/\\,/g, ',"')
+          .replace(/\\/g, '"')
+          .replace(/\[\\/g, '["')
+          .replace(/\\\]/g, '"]');
+        parsed = tentar(corrigido);
+        if (!parsed) {
+          console.error('[UAZAPI Fix] JSON inválido', original.substring(0, 180));
+        }
       }
+      if (parsed) req.body = parsed;
     }
   } catch (error: any) {
-    console.error('❌ [UAZAPI Fix] Erro no middleware:', error.message);
+    console.error('[UAZAPI Fix] Erro no middleware:', error.message);
   }
   next();
 });
@@ -436,6 +438,11 @@ console.log('✅ Todas as rotas registradas em /api');
 io.on('connection', (socket) => {
   console.log('✅ Client connected:', socket.id);
 
+  socket.on('sms:join', (payload: any) => {
+    const id = Number(payload?.tenantId || 0);
+    if (id > 0) socket.join(`sms:tenant:${id}`);
+  });
+
   socket.on('disconnect', () => {
     console.log('❌ Client disconnected:', socket.id);
   });
@@ -512,6 +519,14 @@ async function startServer() {
     if (!dbConnected) {
       console.error('❌ Failed to connect to database. Please check your configuration.');
       process.exit(1);
+    }
+
+    try {
+      const { ensureWaLinkTables } = require('./helpers/wa-link-schema');
+      await ensureWaLinkTables();
+      console.log('✅ Tabelas do gerador de Links WhatsApp verificadas');
+    } catch (error: any) {
+      console.log('⚠️ Aviso ao criar tabelas de Links WhatsApp:', error.message);
     }
 
     // 📵 Garantir que a lista "Sem WhatsApp" existe no banco
@@ -608,6 +623,11 @@ async function startServer() {
       console.log('✅ QR Campaign Worker iniciado e processando campanhas QR');
       console.log('');
 
+      console.log('🚀 Iniciando NettSistemas Maturador Worker...');
+      maturationWorker.start();
+      console.log('✅ Maturador Worker iniciado');
+      console.log('');
+
       // Iniciar Email Marketing Worker
       console.log('📧 Iniciando Email Marketing Worker...');
       startEmailMarketingWorker();
@@ -623,6 +643,13 @@ async function startServer() {
       console.log('✅ Restriction Cleanup Worker iniciado (executa a cada hora)');
       console.log('🗑️  Listas expiradas serão removidas automaticamente');
       console.log('');
+
+      const waLinkSslWorker = require('./workers/wa-link-ssl.worker');
+      waLinkSslWorker.start();
+
+      const smsWorker = require('./workers/sms.worker');
+      smsWorker.start();
+      console.log('✅ SMS worker iniciado (agendada sai na data/hora; pausada não sai)');
 
       // Iniciar Trial Cleanup Worker
       console.log('🚀 Iniciando Trial Cleanup Worker...');

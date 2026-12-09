@@ -1,81 +1,68 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import Head from 'next/head';
-import { useRouter } from 'next/router';
+import { GetServerSideProps } from 'next';
 import BioPagePreview, { BioBlock, BioContent } from '@/components/bio/BioPagePreview';
+import { buildFileUrl } from '@/utils/urlHelpers';
+
+type Props = {
+  slug: string;
+  content: BioContent | null;
+  name: string;
+  error: string | null;
+};
 
 function apiBase() {
   return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 }
 
-export default function PublicBioPage() {
-  const router = useRouter();
-  const slug = String(router.query.slug || '');
-  const [content, setContent] = useState<BioContent | null>(null);
-  const [name, setName] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
+function openBlockLocally(block: BioBlock) {
+  if (block.action === 'whatsapp' && block.phone) {
+    const text = block.message ? `?text=${encodeURIComponent(block.message)}` : '';
+    window.location.href = `https://wa.me/${String(block.phone).replace(/\D/g, '')}${text}`;
+    return;
+  }
+  if ((block.action === 'link' || block.action === 'url' || block.action === 'file') && block.url) {
+    const target = block.action === 'link' ? block.url : (buildFileUrl(block.url) || block.url);
+    window.location.href = target;
+    return;
+  }
+  if (block.image_url) {
+    window.open(buildFileUrl(block.image_url) || block.image_url, '_blank');
+  }
+}
 
-  useEffect(() => {
-    if (!slug) return;
-    setLoading(true);
-    fetch(`${apiBase()}/public/bio-pages/${encodeURIComponent(slug)}`, { cache: 'no-store' })
-      .then(async (res) => {
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok || !json?.success) {
-          throw new Error(json?.message || 'Página não encontrada');
-        }
-        setContent(json.data.content || {});
-        setName(json.data.content?.display_name || json.data.name || 'Página');
-        setError('');
-      })
-      .catch((err) => {
-        setError(err.message || 'Página não encontrada');
-        setContent(null);
-      })
-      .finally(() => setLoading(false));
-  }, [slug]);
+export default function PublicBioPage({ slug, content, name, error }: Props) {
+  const [lightbox, setLightbox] = useState<string | null>(null);
 
   const onBlockClick = useCallback(async (block: BioBlock) => {
+    // Abre na hora (não depende da API) e registra o clique em paralelo
+    if (block.action === 'image' && block.image_url) {
+      setLightbox(buildFileUrl(block.image_url) || block.image_url);
+    } else {
+      openBlockLocally(block);
+    }
+
     try {
-      const res = await fetch(`${apiBase()}/public/bio-pages/${encodeURIComponent(slug)}/click`, {
+      const host = typeof window !== 'undefined' ? window.location.host : '';
+      await fetch(`${apiBase()}/public/bio-pages/${encodeURIComponent(slug)}/click?host=${encodeURIComponent(host)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Page-Host': host,
+        },
         body: JSON.stringify({ block_id: block.id }),
       });
-      const json = await res.json().catch(() => ({}));
-      if (json?.data?.redirect_url) {
-        window.location.href = json.data.redirect_url;
-        return;
-      }
-      if (json?.data?.image_url) {
-        window.open(json.data.image_url, '_blank');
-      }
     } catch {
-      if (block.action === 'whatsapp' && block.phone) {
-        const text = block.message ? `?text=${encodeURIComponent(block.message)}` : '';
-        window.location.href = `https://wa.me/${String(block.phone).replace(/\D/g, '')}${text}`;
-      } else if (block.action === 'url' && block.url) {
-        window.location.href = block.url;
-      } else if (block.image_url) {
-        window.open(block.image_url, '_blank');
-      }
+      // clique já foi aberto localmente
     }
   }, [slug]);
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center" style={{ background: '#0b1b3a', color: '#fff' }}>
-        Carregando...
-      </div>
-    );
-  }
 
   if (error || !content) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6" style={{ background: '#0b1b3a', color: '#fff' }}>
         <div className="text-center">
           <h1 className="text-2xl font-black mb-2">Página não encontrada</h1>
-          <p className="opacity-70">{error}</p>
+          <p className="opacity-70">{error || 'Link inválido'}</p>
         </div>
       </div>
     );
@@ -94,6 +81,60 @@ export default function PublicBioPage() {
       >
         <BioPagePreview content={content} interactive onBlockClick={onBlockClick} />
       </div>
+      {lightbox ? (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setLightbox(null)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={lightbox} alt="" className="max-w-full max-h-[90vh] rounded-xl" onClick={(e) => e.stopPropagation()} />
+        </div>
+      ) : null}
     </>
   );
 }
+
+export const getServerSideProps: GetServerSideProps<Props> = async (ctx) => {
+  const slug = String(ctx.params?.slug || '');
+  const host = String(ctx.req.headers['x-forwarded-host'] || ctx.req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase()
+    .replace(/:\d+$/, '');
+
+  try {
+    const url = `${apiBase()}/public/bio-pages/${encodeURIComponent(slug)}?host=${encodeURIComponent(host)}`;
+    const res = await fetch(url, {
+      headers: {
+        'X-Page-Host': host,
+        'X-Forwarded-Host': host,
+      },
+      cache: 'no-store',
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.success) {
+      return {
+        props: {
+          slug,
+          content: null,
+          name: 'Página',
+          error: json?.message || 'Página não encontrada',
+        },
+      };
+    }
+    return {
+      props: {
+        slug,
+        content: json.data.content || {},
+        name: json.data.content?.display_name || json.data.name || 'Página',
+        error: null,
+      },
+    };
+  } catch (err: any) {
+    return {
+      props: {
+        slug,
+        content: null,
+        name: 'Página',
+        error: err?.message || 'Falha ao carregar a página',
+      },
+    };
+  }
+};

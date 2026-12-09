@@ -124,7 +124,7 @@ export default function BioPageEditor({
             id: uid('btn'),
             type: 'button',
             label: 'Novo botão',
-            action: 'url',
+            action: 'link',
             phone: '',
             message: '',
             url: '',
@@ -397,11 +397,12 @@ export default function BioPageEditor({
                         <span className="text-sm text-white/70 font-bold">Ação</span>
                         <select
                           className="mt-1 w-full rounded-xl bg-slate-950/60 border border-white/15 px-4 py-3"
-                          value={block.action || 'url'}
-                          onChange={(e) => updateBlock(block.id, { action: e.target.value as BioBlock['action'] })}
+                          value={block.action === 'url' ? 'file' : (block.action || 'link')}
+                          onChange={(e) => updateBlock(block.id, { action: e.target.value as BioBlock['action'], url: '' })}
                         >
                           <option value="whatsapp">Abrir WhatsApp (mensagem pronta)</option>
-                          <option value="url">Abrir arquivo (upload do computador)</option>
+                          <option value="link">Abrir link (Google Maps, site, Meu Negócio…)</option>
+                          <option value="file">Abrir arquivo (upload do computador)</option>
                           <option value="image">Mostrar imagem (ex.: CNPJ / certificação)</option>
                         </select>
                       </label>
@@ -426,14 +427,26 @@ export default function BioPageEditor({
                           </label>
                         </div>
                       ) : null}
-                      {block.action === 'url' ? (
+                      {block.action === 'link' ? (
+                        <label className="block">
+                          <span className="text-sm text-white/70 font-bold flex items-center gap-2"><FaLink /> Link (Google Maps, site, etc.)</span>
+                          <input
+                            className="mt-1 w-full rounded-xl bg-slate-950/60 border border-white/15 px-4 py-3"
+                            value={block.url || ''}
+                            onChange={(e) => updateBlock(block.id, { url: e.target.value })}
+                            placeholder="https://maps.google.com/... ou https://g.page/..."
+                          />
+                          <p className="mt-2 text-xs text-white/50">Cole aqui o link do Google Maps / Meu Negócio / site.</p>
+                        </label>
+                      ) : null}
+                      {block.action === 'file' || block.action === 'url' ? (
                         <div>
                           <input
                             ref={(el) => { fileRefs.current[`blk_file_${block.id}`] = el; }}
                             type="file"
                             accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
                             className="hidden"
-                            onChange={(e) => onFile(`blk_file_${block.id}`, e.target.files?.[0], (url) => updateBlock(block.id, { url, image_url: '' }))}
+                            onChange={(e) => onFile(`blk_file_${block.id}`, e.target.files?.[0], (url) => updateBlock(block.id, { url, image_url: '', action: 'file' }))}
                           />
                           <button
                             type="button"

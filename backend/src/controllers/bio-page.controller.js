@@ -79,7 +79,7 @@ function defaultNettcredContent() {
         id: newId('btn'),
         type: 'button',
         label: 'Visite nosso Site',
-        action: 'url',
+        action: 'link',
         phone: '',
         message: '',
         url: '',
@@ -89,7 +89,7 @@ function defaultNettcredContent() {
         id: newId('btn'),
         type: 'button',
         label: 'Google Meus Negocios',
-        action: 'url',
+        action: 'link',
         phone: '',
         message: '',
         url: '',
@@ -140,7 +140,9 @@ function sanitizeContent(raw) {
       id: String(b.id || newId('blk')).slice(0, 80),
       type: ['button', 'image', 'logo_card'].includes(b.type) ? b.type : 'button',
       label: String(b.label || '').slice(0, 120),
-      action: ['whatsapp', 'url', 'image'].includes(b.action) ? b.action : 'url',
+      action: ['whatsapp', 'link', 'file', 'url', 'image'].includes(b.action)
+        ? (b.action === 'url' ? 'file' : b.action)
+        : 'link',
       phone: String(b.phone || '').replace(/\D/g, '').slice(0, 20),
       message: String(b.message || '').slice(0, 1000),
       url: String(b.url || '').slice(0, 1000),
@@ -535,11 +537,24 @@ function clientIp(req) {
 async function findPublicPage(req, slug) {
   const cleanSlug = String(slug || '').trim().toLowerCase();
   if (!cleanSlug) return null;
-  const host = requestHost(req);
 
-  let result;
-  if (host && !isSystemDomain(host)) {
-    result = await query(
+  const pageHost = String(
+    req.query?.host ||
+    req.headers['x-page-host'] ||
+    req.headers['x-forwarded-host'] ||
+    ''
+  )
+    .split(',')[0]
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '');
+
+  const host = pageHost || requestHost(req);
+
+  if (host && !isSystemDomain(host) && !/^api\./i.test(host)) {
+    const byDomain = await query(
       `SELECT p.*, d.host AS domain_host
        FROM bio_pages p
        JOIN wa_link_domains d ON d.id = p.domain_id
@@ -549,20 +564,34 @@ async function findPublicPage(req, slug) {
        LIMIT 1`,
       [host, cleanSlug]
     );
-  } else {
-    result = await query(
-      `SELECT p.*, d.host AS domain_host
-       FROM bio_pages p
-       LEFT JOIN wa_link_domains d ON d.id = p.domain_id
-       WHERE p.domain_id IS NULL
-         AND LOWER(p.slug) = $1
-         AND p.is_active = true
-       ORDER BY p.id DESC
-       LIMIT 1`,
-      [cleanSlug]
-    );
+    if (byDomain.rows[0]) return byDomain.rows[0];
   }
-  return result.rows[0] || null;
+
+  const bySystem = await query(
+    `SELECT p.*, d.host AS domain_host
+     FROM bio_pages p
+     LEFT JOIN wa_link_domains d ON d.id = p.domain_id
+     WHERE p.domain_id IS NULL
+       AND LOWER(p.slug) = $1
+       AND p.is_active = true
+     ORDER BY p.id DESC
+     LIMIT 1`,
+    [cleanSlug]
+  );
+  if (bySystem.rows[0]) return bySystem.rows[0];
+
+  // Fallback: slug ativo (útil quando a API é chamada sem o host do domínio público)
+  const bySlug = await query(
+    `SELECT p.*, d.host AS domain_host
+     FROM bio_pages p
+     LEFT JOIN wa_link_domains d ON d.id = p.domain_id
+     WHERE LOWER(p.slug) = $1
+       AND p.is_active = true
+     ORDER BY p.id DESC
+     LIMIT 1`,
+    [cleanSlug]
+  );
+  return bySlug.rows[0] || null;
 }
 
 async function getPublicPage(req, res) {
@@ -631,8 +660,12 @@ async function trackPublicClick(req, res) {
         actionType = 'whatsapp';
         redirectUrl = buildWhatsAppUrl(block.phone, block.message);
         target = block.phone;
-      } else if (block.action === 'url') {
-        actionType = 'url';
+      } else if (block.action === 'link') {
+        actionType = 'link';
+        redirectUrl = String(block.url || '').trim() || null;
+        target = block.url;
+      } else if (block.action === 'file' || block.action === 'url') {
+        actionType = 'file';
         redirectUrl = absoluteMediaUrl(block.url);
         target = block.url;
       } else if (block.action === 'image') {
